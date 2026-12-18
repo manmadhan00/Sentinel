@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sentinel · Autonomous On-Call Agent</title>
+<style>
+:root{--bg:#0b1020;--panel:#121a2e;--line:#22304d;--ink:#e6ecff;--mu:#8b9ac0;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--acc:#38bdf8;--acc2:#a78bfa}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#1b2650 0,transparent 60%),var(--bg);color:var(--ink);font:14px/1.5 Inter,"Segoe UI",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--line);background:#0b1020cc;position:sticky;top:0;z-index:2}
+.logo{font-weight:800;font-size:18px;letter-spacing:.3px}.logo b{background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;color:transparent}
+.tag{color:var(--mu);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.logo{white-space:nowrap}.ctl{margin-left:auto;display:flex;gap:8px;align-items:center}
+select,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 10px}
+button{cursor:pointer}button{white-space:nowrap}button.go{background:linear-gradient(90deg,#0ea5e9,#8b5cf6);border:0;font-weight:700}button:disabled{opacity:.5}
+main{display:grid;grid-template-columns:420px 1fr 380px;gap:14px;padding:14px 20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+h3{margin:0 0 10px;font-size:13px;letter-spacing:1px;text-transform:uppercase;color:var(--mu)}
+#graph{width:100%;height:330px}.node rect{rx:10;stroke-width:2}.node text{fill:var(--ink);font-size:12px;font-weight:600}.node .sub{fill:var(--mu);font-size:10px;font-weight:400}
+.edge{stroke:#2c3b60;stroke-width:1.6;fill:none;marker-end:url(#arr)}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.kpis div{background:#0e1527;border:1px solid var(--line);border-radius:10px;padding:8px}.kpis b{display:block;font-size:18px}.kpis span{font-size:11px;color:var(--mu)}
+#timeline{height:calc(100vh - 140px);overflow:auto;padding-right:4px}
+.ev{display:grid;grid-template-columns:86px 1fr;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);animation:in .35s ease}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
+.badge{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;border-radius:7px;padding:2px 8px;text-align:center;height:fit-content}
+.b-detect{background:#3b0d12;color:#fca5a5}.b-localize{background:#0c2a3a;color:#7dd3fc}.b-investigate{background:#1d2340;color:#c7d2fe}.b-observe{background:#2a2410;color:#fde68a}
+.b-hypothesis{background:#2b1745;color:#d8b4fe}.b-act{background:#082f1e;color:#86efac}.b-verify{background:#10263a;color:#93c5fd}.b-resolved{background:#14532d;color:#bbf7d0}
+.b-blocked,.b-escalate{background:#3a1d0a;color:#fdba74}.b-llm{background:#1f2937;color:#e5e7eb}
+.ev small{color:var(--mu)}.hyp{margin:6px 0}.hyp .bar{height:7px;background:#0e1527;border-radius:6px;overflow:hidden;margin-top:3px}.hyp i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--acc2))}
+.hyp ul{margin:4px 0 0;padding-left:16px;color:var(--mu);font-size:12px}
+#approval{display:none;border-color:var(--warn);background:#2a1f0a}#approval p{margin:6px 0}.row{display:flex;gap:8px}
+#pm{white-space:pre-wrap;font:12.5px/1.55 ui-monospace,Consolas,monospace;color:#cdd6f4;max-height:46vh;overflow:auto}
+.truth{font-size:12px;color:var(--mu);margin-top:8px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.empty{color:var(--mu);text-align:center;padding:60px 10px}
+@media(max-width:1200px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">🛡️ <b>Sentinel</b></div><span class="tag">Autonomous on-call agent · detect → localize → diagnose → fix → verify → postmortem</span>
+  <div class="ctl">
+    <select id="fault"></select>
+    <select id="noise"><option value="1">Noise: normal</option><option value="2">Noise: high</option><option value="3">Noise: chaos</option></select>
+    <select id="mode"><option value="high">Auto-approve all</option><option value="medium" selected>Human approves high-risk</option><option value="low">Human approves medium+</option></select>
+    <button class="go" id="go">⚡ Inject incident</button>
+  </div>
+</header>
+<main>
+  <section class="card">
+    <h3>Cluster topology</h3>
+    <svg id="graph" viewBox="0 0 400 330"></svg>
+    <div class="kpis"><div><b id="k-t">–</b><span>sim minute</span></div><div><b id="k-alerts">–</b><span>services alerting</span></div><div><b id="k-calls">–</b><span>tool calls</span></div></div>
+    <div class="truth" id="truth"></div>
+  </section>
+  <section class="card"><h3>Agent reasoning (live)</h3><div id="timeline"><div class="empty">Inject an incident and watch the agent work.</div></div></section>
+  <section>
+    <div class="card" id="approval"><h3>⚠️ Approval needed</h3><p id="ap-text"></p><div class="row"><button class="go" id="ap-yes">Approve</button><button id="ap-no">Deny</button></div></div>
+    <div class="card" style="margin-top:0"><h3>Hypotheses</h3><div id="hyps" class="empty" style="padding:20px">–</div></div>
+    <div class="card" style="margin-top:14px"><h3>Postmortem</h3><div id="pm" class="empty" style="padding:20px">Written automatically when the incident closes.</div></div>
+  </section>
+</main>
+<script>
+const POS={gateway:[200,30],auth:[80,120],orders:[300,120],payments:[200,215],inventory:[340,215],cache:[70,295],db:[260,295]};
+let GRAPH={}, rid=null, calls=0;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+async function init(){
+  const r=await (await fetch('/api/faults')).json(); GRAPH=r.graph;
+  $('fault').innerHTML='<option value="random">🎲 Random fault</option>'+r.faults.map(f=>`<option value="${f.kind}">${esc(f.title)}${f.unknown?' (no runbook)':''}</option>`).join('');
+  draw(null);
+}
+function color(s){ if(!s) return ['#1a2440','#2c3b60']; return s.healthy?['#0d2a1c','#22c55e']:(s.error_rate>0.2||s.mem>95||s.disk>95?['#3b0d12','#ef4444']:['#3a2a0a','#f59e0b']); }
+function draw(state){
+  let svg='<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#2c3b60"/></marker></defs>';
+  for(const [s,ds] of Object.entries(GRAPH)) for(const d of ds){const [x1,y1]=POS[s],[x2,y2]=POS[d];svg+=`<line class="edge" x1="${x1}" y1="${y1+16}" x2="${x2}" y2="${y2-18}"/>`;}
+  for(const [s,[x,y]] of Object.entries(POS)){const st=state&&state.services[s];const [f,st2]=color(st);
+    const sub=st?`${(st.error_rate*100).toFixed(0)}% err · ${st.latency_p95>999?(st.latency_p95/1000).toFixed(1)+'s':st.latency_p95.toFixed(0)+'ms'}`:'';
+    svg+=`<g class="node"><rect x="${x-52}" y="${y-17}" width="104" height="36" fill="${f}" stroke="${st2}"/><text x="${x}" y="${y-1}" text-anchor="middle">${s}</text><text class="sub" x="${x}" y="${y+12}" text-anchor="middle">${sub}</text></g>`;}
+  $('graph').innerHTML=svg;
+  if(state){$('k-t').textContent=state.t;$('k-alerts').textContent=Object.values(state.services).filter(x=>!x.healthy).length;}
+}
+function add(ev){
+  const tl=$('timeline'); if(tl.querySelector('.empty')) tl.innerHTML='';
+  const d=document.createElement('div'); d.className='ev';
+  d.innerHTML=`<span class="badge b-${ev.step}">${ev.step}</span><div>${esc(ev.text)}<br><small>t=${ev.t} min${ev.risk?' · risk: '+ev.risk+' · approved by '+ev.approved_by:''}</small></div>`;
+  tl.appendChild(d); tl.scrollTop=tl.scrollHeight;
+}
+function hyps(list){
+  $('hyps').className=''; $('hyps').innerHTML=list.map(h=>`<div class="hyp"><b>${h.kind}</b> on <b>${h.service}</b> — ${(h.score*100).toFixed(0)}%<div class="bar"><i style="width:${h.score*100}%"></i></div><ul>${h.evidence.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`).join('');
+}
+$('go').onclick=async()=>{
+  $('go').disabled=true; $('timeline').innerHTML=''; $('pm').className='empty'; $('pm').textContent='Incident in progress…'; $('hyps').innerHTML='–'; $('truth').textContent=''; calls=0;
+  const r=await (await fetch('/api/incidents',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({fault:$('fault').value,noise:+$('noise').value,approval:$('mode').value})})).json();
+  rid=r.id; const es=new EventSource(`/api/incidents/${rid}/stream`);
+  es.onmessage=m=>{const ev=JSON.parse(m.data);
+    if(ev.type==='start'){draw(ev); $('truth').innerHTML=`Injected (hidden from agent): <b>${esc(ev.title)}</b> on ${ev.service}`;}
+    if(ev.type==='event'){add(ev); draw(ev.state); $('k-calls').textContent=ev.calls; if(ev.hypotheses) hyps(ev.hypotheses);}
+    if(ev.type==='approval'){$('approval').style.display='block'; $('ap-text').innerHTML=`Agent wants to run <b>${ev.action}(${ev.service})</b>.<br><small>${esc(ev.reason)}</small>`;}
+    if(ev.type==='done'){es.close(); $('go').disabled=false; draw(ev.state); $('k-calls').textContent=ev.tool_calls; $('pm').className=''; $('pm').textContent=ev.postmortem;
+      const rc=ev.root_cause, ok=rc&&rc.kind===ev.truth.fault&&rc.service===ev.truth.service&&ev.resolved;
+      $('truth').innerHTML+=` → agent: ${rc?`<b>${rc.kind}</b> on ${rc.service}`:'escalated'} <span class="${ok||(!rc&&!ev.resolved)?'ok':'bad'}">${ev.resolved?'✔ resolved in '+ev.mttr+' min':'⚑ handed to human'}</span>`;}
+  };
+};
+async function decide(a){await fetch(`/api/incidents/${rid}/decision`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({approve:a})}); $('approval').style.display='none';}
+$('ap-yes').onclick=()=>decide(true); $('ap-no').onclick=()=>decide(false);
+init();
+</script>
+</body>
+</html>
